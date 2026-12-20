@@ -8,58 +8,92 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v4
+
       - name: Checkout Media3 1.5.1
         uses: actions/checkout@v4
         with:
           repository: androidx/media
           ref: 1.5.1
           path: media3
+
       - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Diagnóstico del entorno
-        run: |
-          echo "===== JAVA ====="
-          java -version
-          echo "===== ANDROID SDK ====="
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          command -v sdkmanager
-          sdkmanager --version
-          echo "===== REPOSITORIO MEDIA3 ====="
-          ls -la media3/
-          echo "===== SCRIPT FFMPEG ====="
-          ls -l media3/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh
 
-      - name: Instalar NDK y CMake
+      - name: Configurar Android SDK
         run: |
-          sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -la "$ANDROID_HOME/cmdline-tools"
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager no encontrado"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER"
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses
+
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;26.1.10909125" \
+            "cmake;3.22.1"
+
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Instalar herramientas Linux
+        run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential yasm nasm ninja-build
+          sudo apt-get install -y \
+            build-essential yasm nasm ninja-build
+
       - name: Descargar FFmpeg 6.0
         run: |
           cd media3/libraries/decoder_ffmpeg/src/main/jni
-          git clone --depth 1 --branch release/6.0 https://github.com/FFmpeg/FFmpeg.git ffmpeg
+          git clone --depth 1 \
+            --branch release/6.0 \
+            https://github.com/FFmpeg/FFmpeg.git ffmpeg
+
       - name: Compilar bibliotecas FFmpeg
         run: |
           cd media3/libraries/decoder_ffmpeg/src/main/jni
           chmod +x build_ffmpeg.sh
-          ./build_ffmpeg.sh "$GITHUB_WORKSPACE/media3/libraries/decoder_ffmpeg/src/main" "$ANDROID_HOME/ndk/26.1.10909125" linux-x86_64 21 ac3 eac3 dca aac mp3 opus flac vorbis
+          ./build_ffmpeg.sh \
+            "$GITHUB_WORKSPACE/media3/libraries/decoder_ffmpeg/src/main" \
+            "$ANDROID_HOME/ndk/26.1.10909125" \
+            linux-x86_64 21 \
+            ac3 eac3 dca aac mp3 opus flac vorbis
+
       - name: Compilar AAR Media3
         run: |
           cd media3
           ./gradlew :lib-decoder-ffmpeg:assembleRelease
+
       - name: Comprobar bibliotecas nativas
         run: |
-          AAR=$(find media3/libraries/decoder_ffmpeg/build/outputs/aar -name "*.aar" -type f | head -1)
+          AAR=$(find media3/libraries/decoder_ffmpeg/build/outputs/aar \
+            -name "*.aar" -type f | head -1)
+
           test -n "$AAR"
           unzip -l "$AAR" | grep "jni/arm64-v8a/libffmpegJNI.so"
+
       - name: Publicar AAR
         uses: actions/upload-artifact@v4
         with:

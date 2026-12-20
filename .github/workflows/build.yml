@@ -24,6 +24,19 @@ jobs:
           java-version: 17
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
+      - name: Diagnóstico del entorno
+        run: |
+          echo "===== JAVA ====="
+          java -version
+          echo "===== ANDROID SDK ====="
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          command -v sdkmanager
+          sdkmanager --version
+          echo "===== REPOSITORIO MEDIA3 ====="
+          ls -la media3/
+          echo "===== SCRIPT FFMPEG ====="
+          ls -l media3/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh
+
       - name: Instalar NDK y CMake
         run: |
           sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"

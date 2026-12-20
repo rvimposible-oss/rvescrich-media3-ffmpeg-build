@@ -17,7 +17,7 @@ jobs:
       - name: Checkout repositorio
         uses: actions/checkout@v4
 
-      - name: Checkout Media3 1.5.1
+      - name: Descargar Media3 1.5.1
         uses: actions/checkout@v4
         with:
           repository: androidx/media
@@ -32,44 +32,32 @@ jobs:
 
       - name: Configurar Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls -la "$ANDROID_HOME/cmdline-tools"
-
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-            -type f -name sdkmanager | sort -V | tail -1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager no encontrado"
-            exit 1
-          fi
-
-          echo "SDKMANAGER=$SDKMANAGER"
-
-          yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses
-
-          "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
-            --install \
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;26.1.10909125" \
             "cmake;3.22.1"
-
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
       - name: Instalar herramientas Linux
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential yasm nasm ninja-build
+          sudo apt-get install -y build-essential yasm nasm ninja-build
+
+      - name: Comprobar Media3 1.5.1
+        run: |
+          grep "releaseVersion =" media3/constants.gradle
+          test "$(grep "releaseVersion =" media3/constants.gradle | cut -d "'" -f 2)" = "1.5.1"
 
       - name: Descargar FFmpeg 6.0
         run: |
           cd media3/libraries/decoder_ffmpeg/src/main/jni
-          git clone --depth 1 \
-            --branch release/6.0 \
+          git clone --depth 1 --branch release/6.0 \
             https://github.com/FFmpeg/FFmpeg.git ffmpeg
+          test -f ffmpeg/configure
 
       - name: Compilar bibliotecas FFmpeg
         run: |
@@ -81,18 +69,36 @@ jobs:
             linux-x86_64 21 \
             ac3 eac3 dca aac mp3 opus flac vorbis
 
+      - name: Comprobar bibliotecas FFmpeg
+        run: |
+          BASE="media3/libraries/decoder_ffmpeg/src/main/jni/ffmpeg/android-libs"
+          for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+            echo "===== $ABI ====="
+            test -s "$BASE/$ABI/libavcodec.a"
+            test -s "$BASE/$ABI/libavutil.a"
+            test -s "$BASE/$ABI/libswresample.a"
+          done
+
       - name: Compilar AAR Media3
         run: |
           cd media3
-          ./gradlew :lib-decoder-ffmpeg:assembleRelease
+          ./gradlew :lib-decoder-ffmpeg:assembleRelease --stacktrace
 
       - name: Comprobar bibliotecas nativas
         run: |
           AAR=$(find media3/libraries/decoder_ffmpeg/build/outputs/aar \
             -name "*.aar" -type f | head -1)
-
           test -n "$AAR"
-          unzip -l "$AAR" | grep "jni/arm64-v8a/libffmpegJNI.so"
+          echo "AAR encontrado: $AAR"
+          AAR_CONTENT=$(unzip -l "$AAR")
+          echo "$AAR_CONTENT"
+          for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
+            if ! grep -Fq "jni/$ABI/libffmpegJNI.so" <<< "$AAR_CONTENT"; then
+              echo "ERROR: falta libffmpegJNI.so para $ABI"
+              exit 1
+            fi
+            echo "OK: $ABI"
+          done
 
       - name: Publicar AAR
         uses: actions/upload-artifact@v4

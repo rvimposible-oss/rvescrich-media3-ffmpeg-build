@@ -86,8 +86,7 @@ jobs:
 
       - name: Comprobar bibliotecas nativas
         run: |
-          AAR=$(find media3/libraries/decoder_ffmpeg/build/outputs/aar \
-            -name "*.aar" -type f | head -1)
+          AAR=$(find media3 -type f -name "*ffmpeg*.aar" -print -quit)
           test -n "$AAR"
           echo "AAR encontrado: $AAR"
           AAR_CONTENT=$(unzip -l "$AAR")
@@ -99,10 +98,11 @@ jobs:
             fi
             echo "OK: $ABI"
           done
+          cp "$AAR" "$GITHUB_WORKSPACE/rvescrich-media3-ffmpeg-1.5.1.aar"
 
       - name: Publicar AAR
         uses: actions/upload-artifact@v4
         with:
           name: rvescrich-media3-ffmpeg-1.5.1
-          path: media3/libraries/decoder_ffmpeg/build/outputs/aar/*.aar
+          path: rvescrich-media3-ffmpeg-1.5.1.aar
           if-no-files-found: error
